@@ -45,7 +45,7 @@ describe('#stub-admin', () => {
       method: 'POST',
       url: '/api/data/v9.2/incidents',
       payload: {
-        title: 'Document Upload - SBI 123456789',
+        title: 'Document Upload - SBI 800000123',
         description: 'Online submission with attached documents'
       }
     })
@@ -71,7 +71,7 @@ describe('#stub-admin', () => {
       method: 'POST',
       endpoint: '/api/data/v9.2/incidents',
       requestBody: {
-        title: 'Document Upload - SBI 123456789',
+        title: 'Document Upload - SBI 800000123',
         description: 'Online submission with attached documents'
       },
       responseStatus: 200
@@ -114,7 +114,7 @@ describe('#stub-admin', () => {
   test('reset clears request history and returns 204', async () => {
     await server.inject({
       method: 'GET',
-      url: "/api/data/v9.2/accounts?$select=accountid&$filter=rpa_sbinumber eq '123456789'"
+      url: "/api/data/v9.2/accounts?$select=accountid&$filter=rpa_sbinumber eq '800000123'"
     })
 
     const resetResponse = await server.inject({
@@ -198,7 +198,7 @@ describe('#stub-admin', () => {
   test('reset clears request totals', async () => {
     await server.inject({
       method: 'GET',
-      url: "/api/data/v9.2/accounts?$select=accountid&$filter=rpa_sbinumber eq '123456789'"
+      url: "/api/data/v9.2/accounts?$select=accountid&$filter=rpa_sbinumber eq '800000123'"
     })
 
     await server.inject({
@@ -269,7 +269,7 @@ describe('#stub-admin', () => {
       }
     })
 
-    const response = await server.inject({ method: 'GET', url: '/api/data/v9.2/accounts?$filter=rpa_sbinumber eq 123456789' })
+    const response = await server.inject({ method: 'GET', url: '/api/data/v9.2/accounts?$filter=rpa_sbinumber eq 800000123' })
     expect(response.statusCode).toBe(200)
     expect(JSON.parse(response.payload)).toEqual({ value: [] })
   })
@@ -319,7 +319,7 @@ describe('#stub-admin', () => {
       method: 'POST',
       url: '/api/data/v9.2/incidents',
       payload: {
-        title: 'Document Upload - SBI 123456789',
+        title: 'Document Upload - SBI 800000123',
         description: 'Online submission with attached documents'
       }
     })
@@ -345,7 +345,7 @@ describe('#stub-admin', () => {
       method: 'POST',
       endpoint: '/api/data/v9.2/incidents',
       requestBody: {
-        title: 'Document Upload - SBI 123456789',
+        title: 'Document Upload - SBI 800000123',
         description: 'Online submission with attached documents'
       },
       responseStatus: 200
