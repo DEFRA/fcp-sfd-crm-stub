@@ -102,7 +102,7 @@ describe('#crm-batch', () => {
     )
 
     expect(getEntity('incidents', CASE_ID).body).toMatchObject({
-      title: 'Document Upload - SBI 123456789'
+      title: 'Document Upload - SBI 800000123'
     })
     expect(
       getEntity('rpa_onlinesubmissions', ONLINE_SUBMISSION_ID).body

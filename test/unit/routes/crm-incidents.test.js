@@ -261,7 +261,7 @@ describe('#crm-incidents read-through of PATCH-created records', () => {
     expect(response.statusCode).toBe(200)
     expect(JSON.parse(response.payload)).toEqual({
       incidentid: CASE_ID,
-      title: 'Document Upload - SBI 123456789',
+      title: 'Document Upload - SBI 800000123',
       incident_rpa_onlinesubmissions: [
         {
           activityid: ONLINE_SUBMISSION_ID,
