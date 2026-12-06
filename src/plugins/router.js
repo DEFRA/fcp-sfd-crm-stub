@@ -8,7 +8,7 @@ import { incidentsGet, incidentsPost } from '#/routes/crm-incidents.js'
 import { batchPost } from '#/routes/crm-batch.js'
 import { conditionalUpsertRoutes } from '#/routes/crm-upserts.js'
 import { oauthTokenPost } from '#/routes/oauth-token.js'
-import { requestsGet, resetPost, statsGet } from '#/routes/stub-admin.js'
+import { requestsGet, resetPost, statsGet, configGet, configPost } from '#/routes/stub-admin.js'
 
 export const router = {
   plugin: {
@@ -26,7 +26,9 @@ export const router = {
         oauthTokenPost,
         requestsGet,
         statsGet,
-        resetPost
+        resetPost,
+        configGet,
+        configPost
       ])
     }
   }
