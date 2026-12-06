@@ -3,6 +3,7 @@ import { recordRequest } from '#/common/helpers/record-request.js'
 
 const NEVER_RESOLVES = () => new Promise(() => {})
 const DEFAULT_ERROR_STATUS = 500
+const HTTP_STATUS_OK = 200
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -40,8 +41,8 @@ export const failureSimulation = {
         }
 
         if (rule.action === 'empty') {
-          recordRequest(request, 200)
-          return h.response({ value: [] }).code(200).takeover()
+          recordRequest(request, HTTP_STATUS_OK)
+          return h.response({ value: [] }).code(HTTP_STATUS_OK).takeover()
         }
 
         if (rule.action === 'timeout') {

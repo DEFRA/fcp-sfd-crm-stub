@@ -309,6 +309,30 @@ describe('#stub-admin', () => {
     expect(normalResponse.statusCode).toBe(200)
   })
 
+  test('rejects a delay rule without milliseconds', async () => {
+    const response = await server.inject({
+      method: 'POST',
+      url: '/stub/config',
+      payload: {
+        rules: [{ endpoint: '/api/data/v9.2/contacts', action: 'delay' }]
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+  })
+
+  test('rejects an empty rule targeting a non-GET method', async () => {
+    const response = await server.inject({
+      method: 'POST',
+      url: '/stub/config',
+      payload: {
+        rules: [{ endpoint: '/api/data/v9.2/accounts', method: 'POST', action: 'empty' }]
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+  })
+
   test('returns recorded CRM requests in order with expected fields', async () => {
     await server.inject({
       method: 'GET',
