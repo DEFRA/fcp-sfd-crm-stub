@@ -4,6 +4,7 @@ import { recordRequest } from '#/common/helpers/record-request.js'
 const NEVER_RESOLVES = () => new Promise(() => {})
 const DEFAULT_ERROR_STATUS = 500
 const HTTP_STATUS_OK = 200
+const STUB_ADMIN_PREFIX = '/stub/'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -12,6 +13,10 @@ export const failureSimulation = {
     name: 'failure-simulation',
     register: (server, _options) => {
       server.ext('onPreHandler', async (request, h) => {
+        if (request.path.startsWith(STUB_ADMIN_PREFIX)) {
+          return h.continue
+        }
+
         const rule = matchRule(request)
         if (!rule) {
           return h.continue

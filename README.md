@@ -149,7 +149,7 @@ Invalid/unsupported filters return:
 ```bash
 curl -s "http://localhost:3001/api/data/v9.2/contacts?\$select=contactid&\$filter=rpa_capcustomerid%20eq%20%272024001%27"
 
-curl -s "http://localhost:3001/api/data/v9.2/accounts?\$select=accountid&\$filter=rpa_sbinumber%20eq%20%27800000123%27"
+curl -s "http://localhost:3001/api/data/v9.2/accounts?\$select=accountid&\$filter=rpa_sbinumber%20eq%20%27123456789%27"
 
 curl -s "http://localhost:3001/api/data/v9.2/rpa_documenttypeses?\$select=_rpa_scheme_value,_rpa_subject_value,_rpa_teamrouting_value,rpa_documenttypesid&\$filter=rpa_documenttype%20eq%20%27Common%20Licence%27"
 ```
@@ -194,7 +194,7 @@ curl -s -X POST "http://localhost:3001/api/data/v9.2/incidents" \
   -H "Authorization: Bearer test-token" \
   -H "Content-Type: application/json" \
   -d '{
-    "title": "Document Upload - SBI 800000123",
+    "title": "Document Upload - SBI 123456789",
     "description": "Online submission with attached documents",
     "incident_rpa_onlinesubmissions": [{
       "subject": "Document Upload",
@@ -302,28 +302,98 @@ A changeset that addresses the same record twice is refused with an outer `412` 
 | ------ | ---------------- | ------------------------------------------------------------ |
 | `GET`  | `/stub/requests` | Return request history                                       |
 | `GET`  | `/stub/stats`    | Return request totals                                        |
-| `GET`  | `/stub/config`   | Return active failure rules                                  |
-| `POST` | `/stub/config`   | Replace active failure rules                                 |
-| `POST` | `/stub/reset`    | Clear request history, request totals, stored records and failure rules |
+| `GET`  | `/stub/config`   | Return the active failure rules                              |
+| `POST` | `/stub/config`   | Replace the active failure rules                             |
+| `POST` | `/stub/reset`    | Clear request history, request totals, all stored records and failure rules |
+
+History entry schema:
+
+```json
+{
+  "method": "GET|POST",
+  "endpoint": "/api/...",
+  "timestamp": "ISO-8601",
+  "requestBody": {},
+  "responseStatus": 200
+}
+```
+
+A `$batch` request is recorded as one entry. Its `requestBody` lists the parsed parts, each with its own `responseStatus`:
+
+```json
+{
+  "method": "POST",
+  "endpoint": "/api/data/v9.2/$batch",
+  "timestamp": "ISO-8601",
+  "requestBody": {
+    "parts": [
+      {
+        "contentId": "1",
+        "method": "PATCH",
+        "url": "http://<host>:3001/api/data/v9.2/incidents(<id>)",
+        "entitySet": "incidents",
+        "id": "<id>",
+        "headers": { "content-type": "application/json", "if-none-match": "*" },
+        "body": {},
+        "responseStatus": 204
+      }
+    ]
+  },
+  "responseStatus": 200
+}
+```
+
+Part header names are lower case. A part the response does not report on, such as the parts that did not fail in a `412` changeset, has `"responseStatus": null`. A `$batch` body that cannot be parsed is recorded with `"requestBody": null`.
+
+Requests refused before reaching a handler, such as `400` validation failures on the upsert endpoints, `404` for unknown routes and `415` for `$batch`, are not recorded. The token endpoint does not record requests.
+
+`GET /stub/requests` is unauthenticated, as is every other endpoint, and returns request bodies verbatim. A `$batch` entry therefore holds the whole case payload, including the case title, which in `fcp-sfd-crm` messages contains an SBI. Send the stub synthetic data only. It must not be pointed at anything derived from real customer data.
+
+Stats response schema:
+
+```json
+{
+  "total": 3,
+  "firstRequestAt": "ISO-8601",
+  "lastRequestAt": "ISO-8601",
+  "byRoute": [
+    { "method": "POST", "route": "/api/data/v9.2/$batch", "status": 200, "count": 2 },
+    { "method": "PATCH", "route": "/api/data/v9.2/incidents({id})", "status": 204, "count": 1 }
+  ]
+}
+```
+
+`GET /stub/stats` counts the same requests as request history, but is not limited by `REQUEST_HISTORY_MAX_SIZE`, so it suits load tests. Totals are grouped by method, route pattern and status, so requests to different records on one entity set share a line. A `$batch` request counts once, whatever parts it holds. Before any request is recorded, `total` is `0`, both times are `null` and `byRoute` is empty.
+
+Totals are held in memory by each stub instance from start up or the last reset. When more than one instance runs, each reports only its own requests, and a restart loses them. For a count across instances, use the stub's logs in OpenSearch.
+
+Reset returns `204 No Content`. It clears request history, request totals, every stored record and all failure rules, including incidents, online submissions, metadata and triage records. Record ids sent by `fcp-sfd-crm` are derived from the message `correlationId`, so a test that reuses a message after a reset starts from an empty stub rather than meeting `412`.
 
 #### Failure simulation
 
-`POST /stub/config` replaces the active rules. Rules are matched against the exact request path and, when `method` is present, the HTTP method. An omitted `method` applies to every method for that path.
+`POST /stub/config` replaces the active rules and `GET /stub/config` returns them. A rule matches the exact request path and, when `method` is given, the HTTP method. Rules cannot target `/stub/` endpoints, so the stub can always be reconfigured or reset.
 
-Supported actions:
+| Action    | Behaviour                                              | Fields                                        |
+| --------- | ------------------------------------------------------ | --------------------------------------------- |
+| `error`   | Return an HTTP error                                   | `status` (400-599, default `500`), optional `body` |
+| `delay`   | Wait, then handle the request normally                 | `ms` (required, up to `300000`)               |
+| `empty`   | Return `200` with `{ "value": [] }`                     | optional `method`, which must be `GET`        |
+| `timeout` | Never respond, so the client's own timeout fires       | none                                          |
 
-| Action | Behaviour | Required fields |
-| ------ | --------- | --------------- |
-| `error` | Return a configured HTTP error response | `status` (defaults to `500`); optional `body` |
-| `delay` | Wait before continuing to the normal handler | `ms` |
-| `empty` | Return HTTP `200` with `{ "value": [] }` | `method: "GET"` (recommended) |
-| `timeout` | Never respond, allowing the calling client to time out | none |
+`count` is optional. A rule with `count: 3` applies to the next 3 matching requests and is then removed; `GET /stub/config` shows the remaining count. A rule without `count` stays until `POST /stub/config` replaces it or `POST /stub/reset` clears it.
 
-`count` is optional and is one-shot. A count of `3` means the next 3 matching requests use the rule, then the rule is removed. `GET /stub/config` reports the remaining count while a counted rule is active. Rules without `count` remain active until `POST /stub/config` replaces them or `POST /stub/reset` clears them.
+A simulated `error` or `empty` response is recorded in request history and totals. A `$batch` request is recorded with its parsed parts, each with a `null` `responseStatus`. A `timeout` is not recorded, because no response is sent.
 
-Example:
+The rule store and plugin (`src/store/failure-rules.js`, `src/plugins/failure-simulation.js`) do not depend on the CRM routes, so they can be moved into a shared package for other stubs.
+
+#### Examples
 
 ```bash
+curl -s "http://localhost:3001/stub/requests" | jq
+curl -s "http://localhost:3001/stub/stats" | jq
+curl -i -X POST "http://localhost:3001/stub/reset"
+curl -s "http://localhost:3001/stub/requests" | jq
+
 curl -i -X POST "http://localhost:3001/stub/config" \
   -H "Content-Type: application/json" \
   -d '{
@@ -334,11 +404,75 @@ curl -i -X POST "http://localhost:3001/stub/config" \
       { "endpoint": "/api/data/v9.2/incidents", "method": "POST", "action": "timeout" }
     ]
   }'
-
 curl -s "http://localhost:3001/stub/config" | jq
-curl -i -X POST "http://localhost:3001/stub/reset"
 ```
 
-A timeout rule intentionally leaves the HTTP request unresolved. Use this only with a client timeout and reset the stub to restore normal handling. The implementation is kept in `src/store/failure-rules.js` and `src/plugins/failure-simulation.js` with no CRM entity dependencies, so it can be extracted as a shared Hapi package for other stub repositories.
+## Retention and Concurrency Settings
 
-Reset returns `204 No Content`. It clears request history, request totals, every stored record, and all active failure rules, including incidents, online submissions, metadata and triage records. Record ids sent by `fcp-sfd-crm` are derived from the message `correlationId`, so a test that reuses a message after a reset starts from an empty stub rather than meeting `412`.
+The service uses in-memory stores for request history and entity records.
+
+### Request history
+
+- `REQUEST_HISTORY_MAX_SIZE` (default: `1000`)
+- `REQUEST_HISTORY_WINDOW_MINUTES` (default: `10`)
+
+When history exceeds max size, oldest entries are evicted first. Request totals from `GET /stub/stats` are not evicted.
+
+### Entity store
+
+- `INCIDENT_STORE_MAX_SIZE` (default: `1000`)
+- `INCIDENT_STORE_MAX_AGE_MINUTES` (default: `0`)
+
+Despite their names, both settings apply to each entity set separately: `incidents`, `rpa_onlinesubmissions`, `rpa_activitymetadatas` and `rpa_integrationinboundqueues`.
+
+Behavior:
+
+- `INCIDENT_STORE_MAX_SIZE` must be 1 or more. The service refuses to start on `0`, which would evict every record as it was written and make conditional creates never conflict.
+- Max-size eviction is FIFO within each entity set (oldest records removed first). Updating a record does not change its position.
+- A `$batch` changeset that would write more records to one entity set than the limit allows is refused rather than half-applied, because eviction cannot tell which records the changeset itself wrote.
+- Age-based expiry is disabled when `INCIDENT_STORE_MAX_AGE_MINUTES=0`.
+- When enabled (`>0`), records older than the configured age are purged when their entity set is read or written.
+- Because limits apply per entity set, an incident can be evicted while its online submission remains. At the default size this does not arise in normal test runs; call `POST /stub/reset` between suites.
+
+## Known differences from Dataverse
+
+The following Dataverse behaviours are not confirmed by `fcp-sfd-crm`, its ADRs or any captured response. The stub takes the approach shown until each is confirmed. Do not treat the stub's behaviour here as evidence of how Dataverse behaves.
+
+| Question                                                                                                                                                                                                                                                                                                                                                                                                                      | Stub approach until confirmed                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The exact body and `Content-Type` of an outer `412` `$batch` response, and whether a conflict on a part other than the first also produces an outer `412`. [`fcp-sfd-crm` ADR](https://eaflood.atlassian.net/wiki/spaces/SFD/pages/6576832627/fcp-sfd-crm+Use+a+Dataverse+batch+changeset+of+conditional+upserts+instead+of+a+deep+insert+for+case+creation) records an outer `412` only for an identical repeated changeset. | Outer `412` with a multipart body holding only the failing part, whichever part conflicts.                                                                                                                                                                                   |
+| The error `code` and `message` Dataverse returns for a conditional create conflict.                                                                                                                                                                                                                                                                                                                                           | A JSON OData error with code `STUB_GENERATED_ERROR` and a message stating it was generated by the stub. `fcp-sfd-crm` only logs the text.                                                                                                                                    |
+| Whether Dataverse accepts relative as well as absolute part URLs in a changeset.                                                                                                                                                                                                                                                                                                                                              | Both are accepted. `fcp-sfd-crm` sends absolute URLs.                                                                                                                                                                                                                        |
+| Upsert semantics for `PATCH` without `If-None-Match`, believed to be create or update. `fcp-sfd-crm` never sends this.                                                                                                                                                                                                                                                                                                        | Create, or shallow merge into the existing record, returning `204`.                                                                                                                                                                                                          |
+| The maximum number of requests in one `$batch`, believed to be 1000 but not verified.                                                                                                                                                                                                                                                                                                                                         | At most 1000 parts.                                                                                                                                                                                                                                                          |
+| The `OData-EntityId` value for a record addressed by a client-supplied key.                                                                                                                                                                                                                                                                                                                                                   | `<origin>/api/data/v9.2/<entitySet>(<id>)`.                                                                                                                                                                                                                                  |
+| Whether an online submission created in a changeset is returned at once by the expanded incident `GET`. `fcp-sfd-crm` treats a miss as transient.                                                                                                                                                                                                                                                                             | Returned at once; the delay path is not reproduced.                                                                                                                                                                                                                          |
+| Whether Dataverse refuses a changeset that addresses the same record twice, or applies both writes. `fcp-sfd-crm` never sends this.                                                                                                                                                                                                                                                                                           | Outer `412` reporting the repeated part.                                                                                                                                                                                                                                     |
+| The error envelope Dataverse uses for rejections other than a conditional create conflict.                                                                                                                                                                                                                                                                                                                                    | Only `412` bodies are OData-shaped. Every other error (`400`, `404`, `415`) uses the hapi envelope, `{"statusCode":...,"error":...,"message":...}`, which Dataverse never emits. `fcp-sfd-crm` captures the body as text and logs it, so nothing depends on the shape today. |
+
+Other limitations:
+
+- Lookups return a match unless an `empty` failure rule is set for the lookup endpoint. A single run therefore cannot mix found and missing records for one entity set.
+- Only `incidents` can be read back through the Web API. Other entity sets can be written but not read; use `GET /stub/requests` to assert on what was sent.
+- `@odata.bind` values are not checked against other records.
+
+## Decision records
+
+- [Decision Records](https://eaflood.atlassian.net/wiki/spaces/SFD/pages/6370394134/Decision+Records) hold the five decisions taken bringing the stub to `$batch` changeset parity with `fcp-sfd-crm`: retention settings, reset scope, `$batch` request history shape, local networking and the malformed changeset body. Two of them are still awaiting sign-off from their owners.
+
+## Pre-commit hook
+
+A [Husky](https://typicode.github.io/husky/) pre-commit hook runs [`sfd-id-check`](https://github.com/DEFRA/fcp-sfd-core/tree/main/scripts/check-synthetic-ids), which blocks commits that add real-looking CRNs or SBIs. Pull requests run the same check.
+
+Enable the hook once per clone:
+
+```bash
+npm install
+npm run setup:husky
+```
+
+Use synthetic identifiers only: CRNs from `9000000000` to `9999999999` and SBIs from `800000000` to `899999999`. If a flagged number isn't a CRN or SBI, such as a timestamp, add `sfd-id-check: allow` in a comment on the same line, or list it in `.sfd-id-check-allow`. See the [`sfd-id-check` README](https://github.com/DEFRA/fcp-sfd-core/tree/main/scripts/check-synthetic-ids) for details.
+
+## License
+
+This project is licensed under the Open Government Licence v3.

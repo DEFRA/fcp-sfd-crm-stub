@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, test, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { createServer } from '../../../src/server.js'
 import { reset as resetRequestHistory } from '../../../src/store/request-history.js'
@@ -307,6 +308,42 @@ describe('#stub-admin', () => {
 
     const normalResponse = await server.inject({ method: 'GET', url: '/api/data/v9.2/contacts?$filter=rpa_capcustomerid eq 2024001' })
     expect(normalResponse.statusCode).toBe(200)
+  })
+
+  test('rejects a rule that targets a stub control endpoint', async () => {
+    const response = await server.inject({
+      method: 'POST',
+      url: '/stub/config',
+      payload: {
+        rules: [{ endpoint: '/stub/reset', action: 'error' }]
+      }
+    })
+
+    expect(response.statusCode).toBe(400)
+  })
+
+  test('records a simulated $batch error with its parts and no part statuses', async () => {
+    await server.inject({
+      method: 'POST',
+      url: '/stub/config',
+      payload: {
+        rules: [{ endpoint: '/api/data/v9.2/$batch', method: 'POST', action: 'error', status: 503 }]
+      }
+    })
+
+    const batchResponse = await server.inject({
+      method: 'POST',
+      url: '/api/data/v9.2/$batch',
+      payload: readFileSync(new URL('../../fixtures/consumer-changeset.txt', import.meta.url), 'utf8'),
+      headers: { 'content-type': 'multipart/mixed;boundary=batch_0f0f0f0f-0000-4000-8000-000000000001' }
+    })
+    expect(batchResponse.statusCode).toBe(503)
+
+    const history = JSON.parse((await server.inject({ method: 'GET', url: '/stub/requests' })).payload)
+    expect(history).toHaveLength(1)
+    expect(history[0].responseStatus).toBe(503)
+    expect(history[0].requestBody.parts).toHaveLength(3)
+    expect(history[0].requestBody.parts.map((part) => part.responseStatus)).toEqual([null, null, null])
   })
 
   test('rejects a delay rule without milliseconds', async () => {

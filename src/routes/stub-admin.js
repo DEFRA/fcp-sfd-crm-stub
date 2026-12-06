@@ -12,7 +12,7 @@ const DEFAULT_ERROR_STATUS = 500
 const MAX_RULE_COUNT = 100000
 
 const failureRuleSchema = Joi.object({
-  endpoint: Joi.string().required(),
+  endpoint: Joi.string().pattern(/^\/stub(\/|$)/, { invert: true }).required(),
   method: Joi.string().uppercase().valid('GET', 'POST', 'PUT', 'PATCH', 'DELETE'),
   action: Joi.string().valid('error', 'delay', 'empty', 'timeout').required(),
   status: Joi.number().integer().min(HTTP_ERROR_MIN).max(HTTP_ERROR_MAX),

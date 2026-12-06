@@ -30,6 +30,14 @@ describe('#failure-simulation', () => {
     expect(await handler(request, h)).toBe(h.continue)
   })
 
+  test('continues for a stub control endpoint even when a rule targets it', async () => {
+    setRules([{ endpoint: '/stub/reset', action: 'error' }])
+    const h = makeH()
+    const request = { method: 'POST', path: '/stub/reset', logger: { info: vi.fn() } }
+
+    expect(await handler(request, h)).toBe(h.continue)
+  })
+
   test('returns configured error status and body', async () => {
     setRules([{ endpoint: '/api/data/v9.2/contacts', action: 'error', status: 503, body: { reason: 'maintenance' } }])
     const h = makeH()
