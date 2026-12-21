@@ -1,0 +1,4 @@
+services:
+  fcp-sfd-crm-stub:
+    ports:
+      - '127.0.0.1:9229:9229'
