@@ -7,6 +7,7 @@ import { failAction } from '#/common/helpers/fail-action.js'
 import { pulse } from '#/plugins/pulse.js'
 import { requestTracing } from '#/plugins/request-tracing.js'
 import { setupProxy } from '#/common/helpers/proxy/setup-proxy.js'
+import { failureSimulation } from '#/plugins/failure-simulation.js'
 
 export async function createServer() {
   setupProxy()
@@ -42,11 +43,13 @@ export async function createServer() {
   // secureContext  - loads CA certificates from environment config
   // pulse          - provides shutdown handlers
   // router         - routes used in the app
+  // failureSimulation - reusable failure simulation plugin
   await server.register([
     requestLogger,
     requestTracing,
     secureContext,
     pulse,
+    failureSimulation,
     router
   ])
 

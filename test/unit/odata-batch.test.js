@@ -124,7 +124,7 @@ describe('#odata-batch', () => {
         'if-none-match': '*'
       })
       expect(casePart.body).toMatchObject({
-        title: 'Document Upload - SBI 123456789',
+        title: 'Document Upload - SBI 800000123',
         'ownerid@odata.bind': '/teams(88888888-8888-4888-8888-888888888888)'
       })
       expect(

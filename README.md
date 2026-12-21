@@ -302,7 +302,9 @@ A changeset that addresses the same record twice is refused with an outer `412` 
 | ------ | ---------------- | ------------------------------------------------------------ |
 | `GET`  | `/stub/requests` | Return request history                                       |
 | `GET`  | `/stub/stats`    | Return request totals                                        |
-| `POST` | `/stub/reset`    | Clear request history, request totals and all stored records |
+| `GET`  | `/stub/config`   | Return the active failure rules                              |
+| `POST` | `/stub/config`   | Replace the active failure rules                             |
+| `POST` | `/stub/reset`    | Clear request history, request totals, all stored records and failure rules |
 
 History entry schema:
 
@@ -365,7 +367,24 @@ Stats response schema:
 
 Totals are held in memory by each stub instance from start up or the last reset. When more than one instance runs, each reports only its own requests, and a restart loses them. For a count across instances, use the stub's logs in OpenSearch.
 
-Reset returns `204 No Content`. It clears request history, request totals and every stored record, including incidents, online submissions, metadata and triage records. Record ids sent by `fcp-sfd-crm` are derived from the message `correlationId`, so a test that reuses a message after a reset starts from an empty stub rather than meeting `412`.
+Reset returns `204 No Content`. It clears request history, request totals, every stored record and all failure rules, including incidents, online submissions, metadata and triage records. Record ids sent by `fcp-sfd-crm` are derived from the message `correlationId`, so a test that reuses a message after a reset starts from an empty stub rather than meeting `412`.
+
+#### Failure simulation
+
+`POST /stub/config` replaces the active rules and `GET /stub/config` returns them. A rule matches the exact request path and, when `method` is given, the HTTP method. Rules cannot target `/stub/` endpoints, so the stub can always be reconfigured or reset.
+
+| Action    | Behaviour                                              | Fields                                        |
+| --------- | ------------------------------------------------------ | --------------------------------------------- |
+| `error`   | Return an HTTP error                                   | `status` (400-599, default `500`), optional `body` |
+| `delay`   | Wait, then handle the request normally                 | `ms` (required, up to `300000`)               |
+| `empty`   | Return `200` with `{ "value": [] }`                     | optional `method`, which must be `GET`        |
+| `timeout` | Never respond, so the client's own timeout fires       | none                                          |
+
+`count` is optional. A rule with `count: 3` applies to the next 3 matching requests and is then removed; `GET /stub/config` shows the remaining count. A rule without `count` stays until `POST /stub/config` replaces it or `POST /stub/reset` clears it.
+
+A simulated `error` or `empty` response is recorded in request history and totals. A `$batch` request is recorded with its parsed parts, each with a `null` `responseStatus`. A `timeout` is not recorded, because no response is sent.
+
+The rule store and plugin (`src/store/failure-rules.js`, `src/plugins/failure-simulation.js`) do not depend on the CRM routes, so they can be moved into a shared package for other stubs.
 
 #### Examples
 
@@ -374,6 +393,18 @@ curl -s "http://localhost:3001/stub/requests" | jq
 curl -s "http://localhost:3001/stub/stats" | jq
 curl -i -X POST "http://localhost:3001/stub/reset"
 curl -s "http://localhost:3001/stub/requests" | jq
+
+curl -i -X POST "http://localhost:3001/stub/config" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rules": [
+      { "endpoint": "/api/data/v9.2/contacts", "action": "error", "status": 500, "count": 3 },
+      { "endpoint": "/api/data/v9.2/rpa_documenttypeses", "action": "delay", "ms": 5000 },
+      { "endpoint": "/api/data/v9.2/accounts", "method": "GET", "action": "empty" },
+      { "endpoint": "/api/data/v9.2/incidents", "method": "POST", "action": "timeout" }
+    ]
+  }'
+curl -s "http://localhost:3001/stub/config" | jq
 ```
 
 ## Retention and Concurrency Settings
@@ -421,8 +452,7 @@ The following Dataverse behaviours are not confirmed by `fcp-sfd-crm`, its ADRs 
 
 Other limitations:
 
-- Lookups always return a match, so `fcp-sfd-crm` paths for missing contacts, accounts or document types, and the triage records they lead to, cannot be exercised end to end.
-- The stub cannot return `5xx`, `429` or slow responses, so retry and timeout behaviour cannot be exercised.
+- Lookups return a match unless an `empty` failure rule is set for the lookup endpoint. A single run therefore cannot mix found and missing records for one entity set.
 - Only `incidents` can be read back through the Web API. Other entity sets can be written but not read; use `GET /stub/requests` to assert on what was sent.
 - `@odata.bind` values are not checked against other records.
 
